@@ -48,4 +48,22 @@ test('CA-3: reserva que começa no passado devolve 400', () => {
   assert.equal(borda.status, 201);
 });
 
+test('CA-3: bordas de tempo (inteira no passado, 1s antes, mesmo instante em outro fuso)', () => {
+  // Dado: agora são 08h (-03:00)
+  // Quando: a reserva inteira já passou (06h às 07h)
+  const inteira = criarReserva([], pedido({ inicio: '2026-12-01T06:00:00-03:00', fim: '2026-12-01T07:00:00-03:00' }), AGORA);
+  // Então
+  assert.equal(inteira.status, 400);
+  assert.match(inteira.erro, /passado/);
+
+  // Um segundo antes de agora já é passado
+  const umSegundo = criarReserva([], pedido({ inicio: '2026-12-01T07:59:59-03:00', fim: '2026-12-01T09:00:00-03:00' }), AGORA);
+  assert.equal(umSegundo.status, 400);
+  assert.match(umSegundo.erro, /passado/);
+
+  // 11h Z é o mesmo instante que 08h -03:00: não é passado
+  const outroFuso = criarReserva([], pedido({ inicio: '2026-12-01T11:00:00Z', fim: '2026-12-01T12:00:00Z' }), AGORA);
+  assert.equal(outroFuso.status, 201);
+});
+
 // Lab 3: escreva aqui os testes do CA-2 ANTES de mexer em src/reservas.js.
