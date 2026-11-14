@@ -46,6 +46,22 @@ test('CA-3: POST /reservas no passado devolve 400 com a mensagem', async () => {
   assert.match((await resp.json()).erro, /passado/);
 });
 
+test('CA-2: POST /reservas sobreposto na mesma sala devolve 409 com a mensagem', async () => {
+  const reservar = (inicio, fim, responsavel) => fetch(`${base}/reservas`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sala: 'lab-1', inicio, fim, responsavel }),
+  });
+  // Dado: lab-1 reservado em 03/12 das 14h às 16h
+  const primeira = await reservar('2026-12-03T14:00:00-03:00', '2026-12-03T16:00:00-03:00', 'prof.ana');
+  assert.equal(primeira.status, 201);
+  // Quando: outra pessoa pede das 15h às 17h
+  const segunda = await reservar('2026-12-03T15:00:00-03:00', '2026-12-03T17:00:00-03:00', 'prof.bruno');
+  // Então
+  assert.equal(segunda.status, 409);
+  assert.match((await segunda.json()).erro, /conflito/i);
+});
+
 test('JSON inválido devolve 400', async () => {
   const resp = await fetch(`${base}/reservas`, { method: 'POST', body: '{isso não é json' });
   assert.equal(resp.status, 400);

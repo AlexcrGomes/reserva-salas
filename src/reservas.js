@@ -26,7 +26,14 @@ export function criarReserva(reservas, pedido, agora = new Date()) {
 
   // CA-3 (SPEC-001): só é passado se inicio < agora; começar exatamente agora é permitido.
   if (inicio < agora) return { status: 400, erro: 'Não é possível reservar no passado' };
-  // TODO CA-2 (SPEC-001): conflito de horário na mesma sala é recusado com 409. (Lab 3, teste antes!)
+  // CA-2 (SPEC-001): conflita se for a mesma sala e os intervalos se sobrepõem.
+  // Comparação estrita: horário encostado (fim de uma = início da outra) não é conflito.
+  const conflito = reservas.find(
+    (r) => r.sala === pedido.sala && inicio < new Date(r.fim) && fim > new Date(r.inicio),
+  );
+  if (conflito) {
+    return { status: 409, erro: `Conflito: ${conflito.sala} já reservada de ${conflito.inicio} a ${conflito.fim}` };
+  }
 
   const reserva = {
     id: reservas.length + 1,
