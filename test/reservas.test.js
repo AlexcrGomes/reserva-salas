@@ -1,7 +1,7 @@
 // Testes das regras de reserva. Cada teste cita o critério de aceite (CA) da SPEC que ele prova.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { criarReserva } from '../src/reservas.js';
+import { criarReserva, cancelarReserva } from '../src/reservas.js';
 
 const AGORA = new Date('2026-12-01T08:00:00-03:00');
 const pedido = (extra = {}) => ({
@@ -92,4 +92,113 @@ test('CA-2: horário sobreposto na mesma sala devolve 409; encostado e outra sal
   // Outra sala no mesmo horário não é conflito
   const outraSala = criarReserva(existentes, pedido({ sala: 'lab-2' }), AGORA);
   assert.equal(outraSala.status, 201);
+});
+
+// ---------- SPEC-002: cancelar reserva ----------
+// Cenário base: agora = 08h de 01/12/2026; reserva 1 do lab-1 das 14h às 16h, da prof.ana.
+const reservaBase = () => criarReserva([], pedido(), AGORA).reserva;
+
+test('SPEC-002: reserva nasce com status "ativa"', () => {
+  assert.equal(reservaBase().status, 'ativa');
+});
+
+test('CA-1: prof.ana cancela a própria reserva e recebe 200 com status "cancelada"', () => {
+  // Dado: reserva 1 ativa
+  const existentes = [reservaBase()];
+  // Quando
+  const r = cancelarReserva(existentes, 1, 'prof.ana', AGORA);
+  // Então
+  assert.equal(r.status, 200);
+  assert.equal(r.reserva.id, 1);
+  assert.equal(r.reserva.status, 'cancelada');
+  // A função é pura: o array de entrada não é alterado
+  assert.equal(existentes[0].status, 'ativa');
+});
+
+test('CA-2: reserva cancelada não conta como conflito; reserva ativa continua contando', () => {
+  // Dado: reserva 1 cancelada
+  const cancelada = cancelarReserva([reservaBase()], 1, 'prof.ana', AGORA).reserva;
+  // Quando: prof.bruno pede o lab-1 das 14h às 16h
+  const nova = criarReserva([cancelada], pedido({ responsavel: 'prof.bruno' }), AGORA);
+  // Então
+  assert.equal(nova.status, 201);
+  // E: com a nova ativa, outra pessoa pede 15h às 17h
+  const sobreposta = criarReserva(
+    [cancelada, nova.reserva],
+    pedido({ inicio: '2026-12-01T15:00:00-03:00', fim: '2026-12-01T17:00:00-03:00', responsavel: 'prof.carla' }),
+    AGORA,
+  );
+  assert.equal(sobreposta.status, 409);
+});
+
+test('CA-4: outro professor recebe 403 e a reserva continua ativa; coordenação cancela (200)', () => {
+  const existentes = [reservaBase()];
+  const negado = cancelarReserva(existentes, 1, 'prof.bruno', AGORA);
+  assert.equal(negado.status, 403);
+  assert.ok(negado.erro);
+  assert.equal(negado.reserva, undefined);
+  assert.equal(existentes[0].status, 'ativa');
+  // Espaços nas pontas são ignorados; maiúsculas contam
+  assert.equal(cancelarReserva(existentes, 1, '  prof.ana  ', AGORA).status, 200);
+  assert.equal(cancelarReserva(existentes, 1, 'Prof.Ana', AGORA).status, 403);
+  // Coordenação cancela qualquer reserva (valor fixo, sem acento, case-sensitive)
+  assert.equal(cancelarReserva(existentes, 1, 'coordenacao', AGORA).status, 200);
+  assert.equal(cancelarReserva(existentes, 1, ' coordenacao ', AGORA).status, 200);
+  assert.equal(cancelarReserva(existentes, 1, 'Coordenacao', AGORA).status, 403);
+  assert.equal(cancelarReserva(existentes, 1, 'coordenação', AGORA).status, 403);
+});
+
+test('CA-5: id inexistente ou que não é número devolve 404', () => {
+  const existentes = [reservaBase()];
+  for (const id of ['99', 99, 'abc', '1abc', '0', '-1', '', undefined]) {
+    const r = cancelarReserva(existentes, id, 'prof.ana', AGORA);
+    assert.equal(r.status, 404, `id ${String(id)}`);
+    assert.ok(r.erro);
+  }
+});
+
+test('CA-6: solicitante vazio, só com espaços, ausente ou que não é texto devolve 400', () => {
+  const existentes = [reservaBase()];
+  for (const s of ['', '   ', undefined, null, 42, {}]) {
+    const r = cancelarReserva(existentes, 1, s, AGORA);
+    assert.equal(r.status, 400, `solicitante ${JSON.stringify(s)}`);
+    assert.match(r.erro, /solicitante/);
+  }
+});
+
+test('CA-7: cancelar de novo devolve 409 "Reserva já cancelada"', () => {
+  const cancelada = cancelarReserva([reservaBase()], 1, 'prof.ana', AGORA).reserva;
+  const r = cancelarReserva([cancelada], 1, 'prof.ana', AGORA);
+  assert.equal(r.status, 409);
+  assert.equal(r.erro, 'Reserva já cancelada');
+});
+
+test('CA-3: reserva que já começou devolve 409 "Reserva já iniciada"; 13h59 ainda cancela', () => {
+  const existentes = [reservaBase()];
+  const as14h = new Date('2026-12-01T14:00:00-03:00');
+  const dono = cancelarReserva(existentes, 1, 'prof.ana', as14h);
+  assert.equal(dono.status, 409);
+  assert.equal(dono.erro, 'Reserva já iniciada');
+  // Borda: um minuto antes ainda é aceito
+  assert.equal(cancelarReserva(existentes, 1, 'prof.ana', new Date('2026-12-01T13:59:00-03:00')).status, 200);
+  // Vale também para a coordenação
+  assert.equal(cancelarReserva(existentes, 1, 'coordenacao', as14h).status, 409);
+  // E para reserva que já terminou
+  const terminada = cancelarReserva(existentes, 1, 'prof.ana', new Date('2026-12-01T17:00:00-03:00'));
+  assert.equal(terminada.status, 409);
+  assert.equal(terminada.erro, 'Reserva já iniciada');
+});
+
+test('SPEC-002: ordem dos erros 400 > 404 > 403 > 409 cancelada > 409 iniciada', () => {
+  const as15h = new Date('2026-12-01T15:00:00-03:00');
+  const ativa = reservaBase();
+  const cancelada = { ...ativa, status: 'cancelada' };
+  // 400 vence 404
+  assert.equal(cancelarReserva([ativa], 99, '', AGORA).status, 400);
+  // 404 vence 403
+  assert.equal(cancelarReserva([ativa], 99, 'prof.bruno', AGORA).status, 404);
+  // 403 vence 409 (cancelada e iniciada)
+  assert.equal(cancelarReserva([cancelada], 1, 'prof.bruno', as15h).status, 403);
+  // 409 "já cancelada" vence 409 "já iniciada"
+  assert.equal(cancelarReserva([cancelada], 1, 'prof.ana', as15h).erro, 'Reserva já cancelada');
 });

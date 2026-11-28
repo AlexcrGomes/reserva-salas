@@ -66,3 +66,67 @@ test('JSON inválido devolve 400', async () => {
   const resp = await fetch(`${base}/reservas`, { method: 'POST', body: '{isso não é json' });
   assert.equal(resp.status, 400);
 });
+
+// ---------- SPEC-002: cancelar reserva (cada teste com servidor próprio) ----------
+// Cenário base: agora = 08h de 01/12/2026; reserva 1 do lab-1 das 14h às 16h, da prof.ana.
+async function comServidor(fn) {
+  const srv = createServer(criarApp({ agora: () => new Date('2026-12-01T08:00:00-03:00') }));
+  await new Promise((ok) => srv.listen(0, ok));
+  const url = `http://localhost:${srv.address().port}`;
+  const json = (caminho, metodo, corpo) => fetch(`${url}${caminho}`, {
+    method: metodo,
+    headers: { 'content-type': 'application/json' },
+    body: corpo === undefined ? undefined : JSON.stringify(corpo),
+  });
+  const reservar = (responsavel, inicio = '2026-12-01T14:00:00-03:00', fim = '2026-12-01T16:00:00-03:00') =>
+    json('/reservas', 'POST', { sala: 'lab-1', inicio, fim, responsavel });
+  try {
+    await fn({ json, reservar });
+  } finally {
+    srv.close();
+  }
+}
+
+test('CA-1: POST /reservas/:id/cancelar devolve 200 e GET /reservas mostra a reserva cancelada', async () => {
+  await comServidor(async ({ json, reservar }) => {
+    const criada = await (await reservar('prof.ana')).json();
+    assert.equal(criada.status, 'ativa');
+    const resp = await json(`/reservas/${criada.id}/cancelar`, 'POST', { solicitante: 'prof.ana' });
+    assert.equal(resp.status, 200);
+    assert.equal((await resp.json()).status, 'cancelada');
+    const lista = await (await fetch(resp.url.replace(/\/reservas\/.*/, '/reservas'))).json();
+    assert.equal(lista.find((r) => r.id === criada.id).status, 'cancelada');
+  });
+});
+
+test('CA-2: depois de cancelar, outra pessoa reserva o mesmo horário (201); ativa continua conflitando (409)', async () => {
+  await comServidor(async ({ json, reservar }) => {
+    const { id } = await (await reservar('prof.ana')).json();
+    await json(`/reservas/${id}/cancelar`, 'POST', { solicitante: 'prof.ana' });
+    assert.equal((await reservar('prof.bruno')).status, 201);
+    assert.equal((await reservar('prof.carla', '2026-12-01T15:00:00-03:00', '2026-12-01T17:00:00-03:00')).status, 409);
+  });
+});
+
+test('CA-5: POST /reservas/99/cancelar e /reservas/abc/cancelar devolvem 404', async () => {
+  await comServidor(async ({ json, reservar }) => {
+    await reservar('prof.ana');
+    for (const id of ['99', 'abc']) {
+      const resp = await json(`/reservas/${id}/cancelar`, 'POST', { solicitante: 'prof.ana' });
+      assert.equal(resp.status, 404);
+      // Precisa ser o 404 da reserva, não o 404 genérico de rota inexistente
+      assert.match((await resp.json()).erro, /Reserva não encontrada/);
+    }
+  });
+});
+
+test('CA-6: cancelar sem solicitante (corpo vazio ou campo ausente) devolve 400', async () => {
+  await comServidor(async ({ json, reservar }) => {
+    const { id } = await (await reservar('prof.ana')).json();
+    const semCorpo = await json(`/reservas/${id}/cancelar`, 'POST');
+    assert.equal(semCorpo.status, 400);
+    const vazio = await json(`/reservas/${id}/cancelar`, 'POST', { solicitante: '   ' });
+    assert.equal(vazio.status, 400);
+    assert.ok((await vazio.json()).erro);
+  });
+});
