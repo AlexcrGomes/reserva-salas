@@ -1,6 +1,6 @@
 # SPEC-001 · Reservar sala
 
-- **Situação:** aprovada · CA-1 pronto · CA-3 no Lab 1 · CA-2 no Lab 3
+- **Situação:** aprovada · CA-1 pronto · CA-3 pronto · CA-2 pronto
 - **Dono:** coordenação do curso
 
 ## Problema
@@ -13,7 +13,9 @@ Professores (fazem a reserva) e secretaria (consulta a agenda). Cerca de 80 prof
 ## Critérios de aceite
 - **CA-1** · Dado uma sala livre, quando reservo das 14h às 16h, então a reserva é criada (201).
 - **CA-2** · Dado uma reserva no lab-1 das 14h às 16h, quando outra pessoa pede o lab-1 das 15h às 17h,
-  então recebe 409 com a mensagem do conflito. Horário encostado (16h às 18h) **não** é conflito.
+  então recebe 409 com a mensagem do conflito:
+  `O lab-1 já está reservado em 01/12/2026 das 14:00 às 16:00. Escolha outro horário ou outra sala.`
+  (horário em `-03:00`, sem o nome de quem reservou). Horário encostado (16h às 18h) **não** é conflito.
   Outra sala no mesmo horário **não** é conflito.
 - **CA-3** · Dado o horário atual, quando peço uma reserva que começa no passado, então recebo 400.
 
