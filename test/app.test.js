@@ -59,7 +59,7 @@ test('CA-2: POST /reservas sobreposto na mesma sala devolve 409 com a mensagem',
   const segunda = await reservar('2026-12-03T15:00:00-03:00', '2026-12-03T17:00:00-03:00', 'prof.bruno');
   // Então
   assert.equal(segunda.status, 409);
-  assert.match((await segunda.json()).erro, /conflito/i);
+  assert.match((await segunda.json()).erro, /já está reservado em 03\/12\/2026 das 14:00 às 16:00/);
 });
 
 test('JSON inválido devolve 400', async () => {

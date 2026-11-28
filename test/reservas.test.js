@@ -75,7 +75,9 @@ test('CA-2: horário sobreposto na mesma sala devolve 409; encostado e outra sal
   const sobreposto = criarReserva(existentes, pedido({ inicio: '2026-12-01T15:00:00-03:00', fim: '2026-12-01T17:00:00-03:00', responsavel: 'prof.bruno' }), AGORA);
   // Então: 409 com a mensagem do conflito
   assert.equal(sobreposto.status, 409);
-  assert.match(sobreposto.erro, /conflito/i);
+  assert.match(sobreposto.erro, /já está reservado em 01\/12\/2026 das 14:00 às 16:00/);
+  assert.match(sobreposto.erro, /Escolha outro horário ou outra sala/);
+  assert.doesNotMatch(sobreposto.erro, /prof\.ana|Z\b|T\d\d:/); // sem dado de terceiros e sem UTC
 
   // Também é conflito: pedido que contém a reserva (13h–17h) e pedido dentro dela (14h30–15h)
   const contem = criarReserva(existentes, pedido({ inicio: '2026-12-01T13:00:00-03:00', fim: '2026-12-01T17:00:00-03:00' }), AGORA);
